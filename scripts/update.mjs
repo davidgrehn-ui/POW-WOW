@@ -255,7 +255,7 @@ const morning = !prev?.gen || dSE(prev.gen) !== dSE(Date.now());
 const fresh = [...now.keys()].filter(n=>!before.has(n));
 const list = morning ? [...now.keys()] : fresh;
 if (list.length) {
-  const line = n => { const v=now.get(n); const e=d.ens?.loc?.[n]; return `${n.replace(' (Östanbäck)','')}: ${e?`${e.p30} % chans för >30 cm (troligt ${e.q10}–${e.q90} cm)`:`${Math.round(v.b)} cm`} · SMHI ${Math.round(v.s)} / YR ${Math.round(v.y)} cm`; };
+  const line = n => { const v=now.get(n); const e=d.ens?.loc?.[n]; return `${n.replace(' (Östanbäck)','')}: ${Math.round(v.b)} cm (SMHI ${Math.round(v.s)} · YR ${Math.round(v.y)})${e?` · ${e.p30} % chans för 30+ cm`:''}`; };
   const sorted = list.sort((a,b)=>((now.get(b).p??0)-(now.get(a).p??0))||(now.get(b).b-now.get(a).b));
   const title = morning ? `Snölarm: ${sorted.length} ${sorted.length===1?'ort':'orter'} med över ${PLIM} % chans för ${LIMIT}+ cm` : `Nytt snölarm: ${sorted.map(n=>n.replace(' (Östanbäck)','')).join(', ')}`;
   const body = sorted.map(line).join('\n') + '\nVäntad nysnö kommande 10 dagar.';
