@@ -243,9 +243,11 @@ console.log('Skrev data.json', d.gen);
 
 // --- Snölarm via ntfy (push till mobilen). Prenumerera på ämnet i appen ntfy. ---
 const TOPIC = process.env.NTFY_TOPIC || 'powwow-snolarm-e97854';
-const LIMIT = 30;
+const LIMIT = 30, PLIM = 50; // larm: >50 % chans (ECMWF-ensemble) för mer än 30 cm
 const tot = a => (a||[]).reduce((s,x)=>s+(x?x[0]||0:0),0);
-const alarmsOf = data => new Map((data?.loc||[]).map(l=>{const s=tot(l.smhi), y=tot(l.yr); return [l.n,{s,y,b:Math.max(s,y)}];}).filter(([,v])=>v.b>LIMIT));
+// Larmregel: om ensemblen finns för orten -> chansen för >30 cm måste vara över 50 %.
+// Saknas ensemble (t.ex. om hämtningen misslyckats) används den gamla regeln: >30 cm enligt SMHI eller YR.
+const alarmsOf = data => new Map((data?.loc||[]).map(l=>{const s=tot(l.smhi), y=tot(l.yr), e=data?.ens?.loc?.[l.n]; return [l.n,{s,y,b:Math.max(s,y),p:e?e.p30:null}];}).filter(([,v])=>v.p!=null ? v.p>PLIM : v.b>LIMIT));
 const now = alarmsOf(d), before = alarmsOf(prev);
 // Dagens första körning (svensk tid) = morgonsammanfattning, även om GitHub startar jobbet sent.
 const dSE = t => new Date(t).toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'});
@@ -253,9 +255,9 @@ const morning = !prev?.gen || dSE(prev.gen) !== dSE(Date.now());
 const fresh = [...now.keys()].filter(n=>!before.has(n));
 const list = morning ? [...now.keys()] : fresh;
 if (list.length) {
-  const line = n => { const v=now.get(n); const e=d.ens?.loc?.[n]; return `${n.replace(' (Östanbäck)','')}: ${Math.round(v.b)} cm (SMHI ${Math.round(v.s)} · YR ${Math.round(v.y)})${e?` · ${e.p30} % chans >30 cm`:''}`; };
-  const sorted = list.sort((a,b)=>now.get(b).b-now.get(a).b);
-  const title = morning ? `Snölarm: ${sorted.length} ${sorted.length===1?'ort':'orter'} över ${LIMIT} cm` : `Nytt snölarm: ${sorted.map(n=>n.replace(' (Östanbäck)','')).join(', ')}`;
+  const line = n => { const v=now.get(n); const e=d.ens?.loc?.[n]; return `${n.replace(' (Östanbäck)','')}: ${e?`${e.p30} % chans för >30 cm (troligt ${e.q10}–${e.q90} cm)`:`${Math.round(v.b)} cm`} · SMHI ${Math.round(v.s)} / YR ${Math.round(v.y)} cm`; };
+  const sorted = list.sort((a,b)=>((now.get(b).p??0)-(now.get(a).p??0))||(now.get(b).b-now.get(a).b));
+  const title = morning ? `Snölarm: ${sorted.length} ${sorted.length===1?'ort':'orter'} med över ${PLIM} % chans för ${LIMIT}+ cm` : `Nytt snölarm: ${sorted.map(n=>n.replace(' (Östanbäck)','')).join(', ')}`;
   const body = sorted.map(line).join('\n') + '\nVäntad nysnö kommande 10 dagar.';
   try {
     const r = await fetch('https://ntfy.sh/', { method:'POST', headers:{'Content-Type':'application/json'},

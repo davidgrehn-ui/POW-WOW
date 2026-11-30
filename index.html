@@ -903,7 +903,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <ol>
       <li>Installera den kostnadsfria appen <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">ntfy</a> (finns även för <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Android</a>).</li>
       <li>Öppna ntfy, tryck <b>+</b> och prenumerera på ämnet <code>powwow-snolarm-e97854</code><button class="cp" type="button" id="cpTopic">Kopiera</button></li>
-      <li>Tillåt notiser. Du får ett larm varje morgon (ca 06:45) när någon ort väntas få mer än 30 cm de kommande 10 dagarna, och direkt när en ny ort passerar 30 cm.</li>
+      <li>Tillåt notiser. Du får ett larm varje morgon när någon ort har över 50 % chans för mer än 30 cm snö de kommande 10 dagarna, och direkt när en ny ort når dit.</li>
     </ol>
   </details>
   <div class="grid" id="grid"></div>
@@ -927,7 +927,7 @@ catch(e){ document.getElementById('grid').innerHTML='<div class="ok">Kunde inte 
   window.addEventListener('pageshow',e=>{ if(e.persisted) check(); });
   window.addEventListener('focus',check);
   setInterval(check,5*60e3); }
-const LIMIT = 30;
+const LIMIT = 30, PLIM = 50; // larm: över 50 % chans (ECMWF-ensemble) för mer än 30 cm
 const META = {
  "Riksgränsen":["Lappland","riksgransen"],"Björkliden":["Lappland","bjorkliden"],"Abisko":["Lappland","abisko"],"Dundret":["Norrbotten · Gällivare","dundret"],
  "Galtispouda":["Arjeplog","galtispouda"],"Rönäs":["Västerbotten · Hemavan","ronas"],"Hemavan":["Västerbotten","hemavan"],"Tärnaby":["Västerbotten","tarnaby"],"Kittelfjäll":["Västerbotten","kittelfjall"],
@@ -979,6 +979,7 @@ const comp=d=>d==null?'':DIRS[Math.round(((d%360)+360)%360/45)%8];
 const arrow=d=>d==null?'':`<span class="wd" style="transform:rotate(${(d+180)%360}deg)" aria-hidden="true">↑</span>`;
 const wdTxt=d=>d==null?'–':`${arrow(d)} ${comp(d)}`;
 const ENS=DATA.ens&&DATA.ens.loc||{};
+const isHot=l=>l.ens?l.ens.p30>PLIM:l.best>LIMIT;
 const L = DATA.loc.map(l => {
   const s = sum(l.smhi), y = sum(l.yr);
   const sd = lastVal(l.obs.sd && l.obs.sd.v);
@@ -987,17 +988,18 @@ const L = DATA.loc.map(l => {
   const wmax = Math.max(...f.filter(Boolean).map(d=>d[4]));
   const gmax = Math.max(...(l.smhi||[]).map(d=>d[5]||0));
   const fw = f.filter(Boolean); const iw = fw.reduce((b,d,i)=>d[4]>(fw[b]?.[4]??-1)?i:b,0); const wdir = fw[iw]?.[7] ?? null;
-  return {...l, ens:ENS[l.n]||null, wdir, s10:s, y10:y, best:Math.max(s,y), sd, tmin, tmax, wmax, gmax, reg:META[l.n]?.[0]||'', id:META[l.n]?.[1]||l.n};
+  const ens0=ENS[l.n]||null;
+  return {...l, ens:ens0, wdir, s10:s, y10:y, best:Math.max(s,y), sd, tmin, tmax, wmax, gmax, reg:META[l.n]?.[0]||'', id:META[l.n]?.[1]||l.n};
 });
 
 document.getElementById('sub').textContent =
   `Prognos ${wd(DATA.FD[0])} – ${wd(DATA.FD[9])} · ${LIVE?`prognos live ${LIVE.toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'})} · mätdata`:'uppdaterad'} ${new Date(DATA.gen).toLocaleString('sv-SE',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Stockholm'})} · källor SMHI, YR & MET Norge`;
 
 // alerts
-const hot = L.filter(l=>l.best>LIMIT).sort((a,b)=>b.best-a.best);
+const hot = L.filter(isHot).sort((a,b)=>((b.ens?.p30??0)-(a.ens?.p30??0))||(b.best-a.best));
 document.getElementById('alerts').innerHTML = hot.length
-  ? hot.map(l=>`<div class="alert"><div class="ic">⚠️</div><div><b>${l.n}</b> väntas få <b>${fmt(l.best)} cm</b> snö kommande 10 dagar (SMHI ${fmt(l.s10)} cm · YR ${fmt(l.y10)} cm)${l.ens?`. Chans för mer än ${LIMIT} cm: <b>${l.ens.p30} %</b>`:''}.</div></div>`).join('')
-  : `<div class="ok">Ingen ort väntas få mer än ${LIMIT} cm snö de kommande 10 dagarna. Mest snö: <b>${[...L].sort((a,b)=>b.best-a.best)[0].n}</b> (${fmt([...L].sort((a,b)=>b.best-a.best)[0].best)} cm).</div>`;
+  ? hot.map(l=>`<div class="alert"><div class="ic">⚠️</div><div><b>${l.n}</b>: ${l.ens?`<b>${l.ens.p30} % chans</b> för mer än ${LIMIT} cm snö kommande 10 dagar (troligt ${l.ens.q10}–${l.ens.q90} cm). Prognos SMHI ${fmt(l.s10)} cm · YR ${fmt(l.y10)} cm.`:`väntas få <b>${fmt(l.best)} cm</b> snö kommande 10 dagar (SMHI ${fmt(l.s10)} cm · YR ${fmt(l.y10)} cm).`}</div></div>`).join('')
+  : `<div class="ok">Ingen ort har över ${PLIM} % chans för mer än ${LIMIT} cm snö de kommande 10 dagarna. Mest snö: <b>${[...L].sort((a,b)=>b.best-a.best)[0].n}</b> (${fmt([...L].sort((a,b)=>b.best-a.best)[0].best)} cm).</div>`;
 
 let sortKey = 'geo';
 function render(){
@@ -1010,8 +1012,8 @@ function render(){
     const pct = Math.min(100, l.best/LIMIT*100);
     const maxDay = Math.max(8,...(l.smhi||[]).map(d=>d[0]));
     const bars = (l.smhi||[]).map((d,i)=>`<span style="height:${Math.max(4,d[0]/maxDay*100)}%" title="${wd(DATA.FD[i])}: ${fmt(d[0],1)} cm"></span>`).join('');
-    return `<button class="card ${l.best>LIMIT?'hot':''}" data-id="${l.id}" aria-label="Visa detaljer för ${l.n}">
-      <h3>${l.n}${l.best>LIMIT?'<span class="badge">&gt; 30 cm</span>':''}</h3>
+    return `<button class="card ${isHot(l)?'hot':''}" data-id="${l.id}" aria-label="Visa detaljer för ${l.n}">
+      <h3>${l.n}${isHot(l)?`<span class="badge">${l.ens?l.ens.p30+' % för 30+ cm':'&gt; 30 cm'}</span>`:''}</h3>
       <div class="reg">${l.reg}</div>
       <div class="big"><span class="v">${fmt(l.s10)}</span><span class="u">cm nysnö / 10 d (SMHI)</span></div>
       <div class="src"><span><i class="dot" style="background:var(--s-smhi)"></i>SMHI ${fmt(l.s10,1)}</span><span><i class="dot" style="background:var(--s-yr)"></i>YR ${fmt(l.y10,1)}</span></div>
@@ -1147,7 +1149,7 @@ function snowColor(c){ return c>30?['#eb6834','#fff']:c>=15?['#2a78d6','#fff']:c
   for(const l of L_ALL){
     const c=COORD[l.n]; if(!c) continue; pts.push(c);
     const v=Math.round(l.best); const [bg,fg]=snowColor(l.best);
-    const icon=LF.divIcon({className:'',iconSize:[0,0],html:`<div class="mk ${l.best>LIMIT?'hot':''}"><div class="b" style="background:${bg};color:${fg}">${v}</div><div class="nm">${l.n.replace(' (Östanbäck)','')}</div>${wHtml(l)}</div>`});
+    const icon=LF.divIcon({className:'',iconSize:[0,0],html:`<div class="mk ${isHot(l)?'hot':''}"><div class="b" style="background:${bg};color:${fg}">${v}</div><div class="nm">${l.n.replace(' (Östanbäck)','')}</div>${wHtml(l)}</div>`});
     const m=LF.marker(c,{icon,riseOnHover:true,title:`${l.n}: ${v} cm nysnö 10 d`,keyboard:true}).addTo(map);
     m.on('click',()=>{ location.hash=l.id; });
   }
@@ -1159,9 +1161,9 @@ function snowColor(c){ return c>30?['#eb6834','#fff']:c>=15?['#2a78d6','#fff']:c
 })();
 document.getElementById('cpTopic').addEventListener('click',e=>{ const b=e.currentTarget; try{ navigator.clipboard.writeText('powwow-snolarm-e97854').then(()=>{b.textContent='Kopierat ✓'}); }catch(_){ } });
 document.getElementById('toList').addEventListener('click',()=>document.getElementById('list').scrollIntoView({behavior:'smooth'}));
-{ const hot=[...L_ALL].filter(l=>l.best>LIMIT).sort((a,b)=>b.best-a.best);
+{ const hot=[...L_ALL].filter(isHot).sort((a,b)=>((b.ens?.p30??0)-(a.ens?.p30??0))||(b.best-a.best));
   document.getElementById('heroAlert').innerHTML = hot.length
-    ? hot.map(l=>`<button class="chip" data-id="${l.id}">⚠️ ${l.n.replace(' (Östanbäck)','')} ${Math.round(l.best)} cm</button>`).join('')
+    ? hot.map(l=>`<button class="chip" data-id="${l.id}">⚠️ ${l.n.replace(' (Östanbäck)','')} ${l.ens?l.ens.p30+' %':Math.round(l.best)+' cm'}</button>`).join('')
     : `<span class="chip calm">Inga orter över ${LIMIT} cm de närmaste 10 dagarna</span>`;
   document.getElementById('heroAlert').addEventListener('click',e=>{const b=e.target.closest('.chip[data-id]'); if(b) location.hash=b.dataset.id;});
 }
@@ -1212,7 +1214,7 @@ function openDetail(l){
   const pastSnow = col('p').map((p,i)=>p==null?null:((col('tx')[i]??5)<=1?p:((col('tn')[i]??5)<=-1&&(col('tx')[i]??5)<=4?p*0.5:0)));
   panel.innerHTML = `
     <div class="ph"><div><h2>${l.n}</h2><div class="reg">${l.reg} · ${wd(DATA.PD[0])} – ${wd(DATA.FD[9])}</div></div><button class="close" id="cl">Stäng ✕</button></div>
-    ${l.best>LIMIT?`<div class="alert" style="margin-top:14px"><div class="ic">⚠️</div><div>Mer än ${LIMIT} cm snö väntas de kommande 10 dagarna.</div></div>`:''}
+    ${isHot(l)?`<div class="alert" style="margin-top:14px"><div class="ic">⚠️</div><div>${l.ens?`Snölarm: ${l.ens.p30} % chans för mer än ${LIMIT} cm snö de kommande 10 dagarna.`:`Mer än ${LIMIT} cm snö väntas de kommande 10 dagarna.`}</div></div>`:''}
     <div class="kpis">
       <div class="kpi"><div class="v">${l.sd?fmt(l.sd.v)+' cm':'–'}</div><div class="l">Snödjup senast uppmätt${l.sd?' ('+wd(DATA.PD[l.sd.i])+')':''}</div></div>
       <div class="kpi"><div class="v">${fmt(l.s10)} / ${fmt(l.y10)} cm</div><div class="l">Nysnö 10 d · SMHI / YR</div></div>
